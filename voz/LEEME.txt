@@ -1,0 +1,17 @@
+Deja aquí tus gritos (.wav, .mp3, .ogg, .m4a) con el nombre del ataque:
+
+wisinganza   súper combo final
+kiti-anki    elevar al rival
+arismandi    danza de garras (tecla 3)
+ramas        muro de vidrio (tecla 1)
+treinta-brasas  remate de 30 golpes
+sesenta-brasas  remate de 60 golpes
+puno         brazo gigante (cargar clic derecho)
+escarcha     congelar (tecla 2)
+torbellino   remolino (tecla 4)
+cuchilla     corte en tres (tecla 5)
+luna         corte de 360 grados (mantener clic izquierdo)
+golpe-fuerte, hilo, obra-final, dolor
+
+Ejemplo: arismandi.m4a
+Después hay que volver a compilar: npm run build

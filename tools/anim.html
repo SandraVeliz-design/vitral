@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><base href="/"><title>Animaciones</title><style>body{margin:0;background:#334}canvas{display:block}</style><canvas id="c"></canvas>
+<script type="module">
+import * as T from 'three';
+import { loadAnim, Body } from '/src/view/body.ts';
+const m = c => new T.MeshStandardMaterial({ color: c });
+const A = await loadAnim(new T.LoadingManager());
+window.A = A; window.info = JSON.stringify({ gait: A.gait, strike: A.strike });
+const r = new T.WebGLRenderer({ canvas: document.querySelector('#c'), preserveDrawingBuffer: true }); r.setSize(1000, 860);
+const s = new T.Scene(); s.background = new T.Color(0x445566); s.add(new T.HemisphereLight(0xffffff, 0x444444, 3)); const l = new T.DirectionalLight(0xffffff, 2); l.position.set(3, 5, 4); s.add(l);
+window.sheet = (list, n = 10, yaw = 0.9) => { while (s.children.length > 2) s.remove(s.children[2]); list.forEach((name, j) => { for (let i = 0; i < n; i++) { const b = new Body(A, { torso: m(0x888877), legs: m(0x333355), armR: m(0x22ccaa), armL: m(0xcc9977), head: m(0xcc9977), feet: m(0x221111) }); b.root.position.set(i * 1.5, -j * 2.4, 0); b.root.rotation.y = yaw; s.add(b.root); const D = A.clips.get(name).duration; b.mix([{ n: name, t: D * i / (n - 1) }], 0.1); } }); const w = n * 1.5, h = list.length * 2.4, c = new T.OrthographicCamera(-0.8, w - 0.7, 2.2, 2.2 - h, -20, 20); c.position.z = 5; r.render(s, c); };
+sheet(['Idle_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Jump_Start', 'NinjaJump_Start', 'NinjaJump_Land']);
+document.title = 'listo';
+</script>
