@@ -13,6 +13,14 @@ export const ECHOES: Echo[] = [
   { z: -150, who: 'Dren', text: 'Tengo quemaduras en las dos manos. ¿Quién me hizo la izquierda?' },
   { z: -214, who: 'La Llama', text: 'Ella guarda la puerta. Es todo lo que el Horno desechó.' },
 ];
+/** Vidrieras del comienzo. No cuentan quién apagó el Horno: eso se descubre al final. */
+export const INTRO: { title: string; text: string; time: number }[] = [
+  { title: 'El calor', text: 'Durante siglos, el Gran Horno dio calor al mundo entero.', time: 7 },
+  { title: 'El precio', text: 'Se pagaba con sal. Cuando la sal se acabó, el fuego pidió recuerdos: una canción, un apodo, cada noche algo más.', time: 10 },
+  { title: 'La noche', text: 'Hasta que una noche el Horno se apagó. Llegó el frío, y nadie sabe quién lo hizo.', time: 9 },
+  { title: 'El vidriero', text: 'Dren Askar, maestro vidriero, no recuerda aquella noche. En su brazo de vidrio negro arde la última llama. Y la Llama le habla.', time: 11 },
+  { title: 'El camino', text: 'Le pide que la lleve al Gran Horno para encenderlo de nuevo. La Madre Escoria guarda la puerta. Y cada vez que la llama crezca, Dren olvidará algo.', time: 12 },
+];
 export const LOST = ['', 'La llama crece. Olvidaste el sabor de la sal.', 'La llama crece. Olvidaste el rostro de tu madre.'];
 export const MEMORIES: [string, string][] = [
   ['El primer soplo', 'Mira tenía seis años cuando hizo su primera botella. Salió torcida. Dren todavía la llevaba en el delantal.'],

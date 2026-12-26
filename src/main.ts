@@ -8,6 +8,7 @@ import { Atlas, goal } from './view/map';
 import { ENDING, MEMORIES } from './sim/story';
 import { ZONES, path } from './sim/world';
 import { Stage } from './view/scene';
+import { Intro } from './view/intro';
 import { GOLD, LAVA, TEAL } from './view/geo';
 import { Sound } from './audio';
 import { GIFTS, hasGift, shieldLevel } from './sim/shield';
@@ -21,7 +22,10 @@ const LM = '<i class="ms l" title="clic izquierdo"></i>', RM = '<i class="ms r" 
 const cmd = (s: string) => s.replace(/[Tt]ecla F/g, '§').replace(/[Tt]ecla T/g, 'T').replace(/\b(Espacio|WASD|Shift|Tab)\b/g, '<b>$1</b>').replace(/(?<![\wáéíóúñ<>/])([WASDERQCNTXZGM12345])(?![\wáéíóúñ>])/g, '<b>$1</b>').replace(/(?<![\wáéíóúñ<>/])L(?![\wáéíóúñ>])/g, LM).replace(/(?<![\wáéíóúñ<>/])F(?![\wáéíóúñ>])/g, RM).replace(/§/g, '<b>F</b>');
 
 const mgr = new T.LoadingManager(), input = new Input(window), game = new Game(input), snd = new Sound(), voz = new Voice(), canvas = $<HTMLCanvasElement>('#c'), stage = new Stage(canvas, game, mgr);
-let screen: 'title' | 'select' | 'play' | 'pause' | 'moves' | 'mem' | 'map' | 'end' = 'title', master = readSave()?.master ?? false, training = false, back: 'title' | 'pause' = 'title', locked = false;
+let screen: 'title' | 'select' | 'play' | 'pause' | 'moves' | 'mem' | 'map' | 'intro' | 'end' = 'title', master = readSave()?.master ?? false, training = false, back: 'title' | 'pause' = 'title', locked = false;
+/** Vidrieras del comienzo, con un sonido para cada una. */
+const intro = new Intro(n => { snd.play('glass1', 0.7); const [k, r] = ([['gong', 0.7], ['chime', 0.7], ['boom', 0.6], ['fire1', 0.8], ['growl', 0.6]] as [string, number][])[n]; snd.play(k, r); });
+function tale(last: string, done: () => void) { screen = 'intro'; document.body.classList.remove('play', 'menu'); $('#hud').classList.add('off'); menu.classList.remove('on'); menu.innerHTML = ''; input.enabled = false; input.clear(); intro.play(last, done); }
 mgr.onProgress = (_u, a, b) => { $('#load s').style.transform = `scaleX(${a / b})`; }; mgr.onError = u => console.error('No se pudo cargar', u);
 
 // ───────────── Ratón ─────────────
@@ -46,12 +50,12 @@ const options = () => [...menu.querySelectorAll<HTMLButtonElement>('button:not(:
 menu.addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button'); if (b && !b.disabled) { snd.play('ui'); act(b.dataset.a!); } });
 menu.addEventListener('mousemove', e => { const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button'); if (b && b !== document.activeElement) b.focus({ preventScroll: true }); });
 window.addEventListener('keydown', e => {
-  if (screen === 'play' || screen === 'end') return; const d = e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : e.code === 'ArrowUp' || e.code === 'KeyW' ? -1 : 0; if (!d) return; e.preventDefault();
+  if (screen === 'play' || screen === 'end' || screen === 'intro') return; const d = e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : e.code === 'ArrowUp' || e.code === 'KeyW' ? -1 : 0; if (!d) return; e.preventDefault();
   const l = menu.querySelector('.scroll'); if (l) { l.scrollBy({ top: d * 120, behavior: 'smooth' }); return; } const b = options(); b[(b.indexOf(document.activeElement as HTMLButtonElement) + d + b.length) % b.length]?.focus({ preventScroll: true });
 });
 function title() {
   screen = 'title'; stage.menu = 'title'; $('#hud').classList.add('off'); document.body.classList.remove('bossy', 'cine', 'duelo'); $('#card').classList.remove('on'); const s = readSave();
-  show(pane('<h1>VITRAL</h1><p class="sub">El último fuego</p>', (s ? item('cont', 'Continuar', `Llama nivel ${s.level}`) : '') + item('new', 'Nueva partida') + item('train', 'Sala de combate') + item('moves', 'Combos y controles')), 'side');
+  show(pane('<h1>VITRAL</h1><p class="sub">El último fuego</p>', (s ? item('cont', 'Continuar', `Llama nivel ${s.level}`) : '') + item('new', 'Nueva partida') + item('train', 'Sala de combate') + item('intro', 'La historia') + item('moves', 'Combos y controles')), 'side');
 }
 function select() {
   screen = 'select'; stage.menu = 'select';
@@ -117,7 +121,8 @@ function act(a: string) {
   if (a === 'cont') { training = false; stage.clearViews(); game.start({ cont: readSave(), master }); zoneId = -1; play(); }
   else if (a === 'new' || a === 'train') { training = a === 'train'; select(); }
   else if (a === 'easy' || a === 'hard') { setMode(a === 'hard'); select(); }
-  else if (a === 'go') { stage.clearViews(); game.start({ training, master }); zoneId = -1; play(); }
+  else if (a === 'go') { const go = () => { stage.clearViews(); game.start({ training, master }); zoneId = -1; play(); }; if (training) go(); else tale('Empezar', go); }
+  else if (a === 'intro') tale('Volver', title);
   else if (a === 'title') { stage.clearViews(); game.start({ cont: readSave(), master }); game.ev = []; title(); }
   else if (a === 'map') map(); else if (a === 'mapback') { if (mapFrom) play(); else pause(); }
   else if (a === 'moves') moves(); else if (a === 'mem') mem(); else if (a === 'shield') shield(); else if (a === 'resume') play(); else if (a === 'back') { if (back === 'pause') pause(); else title(); }
@@ -379,6 +384,7 @@ function hud() {
 const WOOD = new T.Color(0xa8804f); const STEP = 1 / 120; let last = performance.now();
 /** Pasos iguales que cubren el cuadro exacto: el movimiento no da tirones a ninguna frecuencia de pantalla. */
 export function advance(real: number) {
+  if (intro.on) { intro.frame(real); return; }
   let sim = 0; const pace = dial(real); if (screen === 'play') { const t0 = game.time, n = Math.ceil(real / STEP - 1e-6); for (let i = 0; i < n; i++) game.step(real * pace / n); sim = Math.max(0, game.time - t0); events(); hud(); } stage.frame(real, sim); if (stage.ready) target();
   if (sim && game.p.runT > 0.8 && game.p.ground) for (let i = 0; i < 2; i++) { const p = game.p; stage.fx.p(p.x - p.fz * 0.35 + (Math.random() - 0.5) * 0.3, p.y + 0.7 + Math.random() * 0.7, p.z + p.fx * 0.35 + (Math.random() - 0.5) * 0.3, { vx: -p.fx * 2, vy: 0.4, vz: -p.fz * 2, col: TEAL, end: TEAL, size: 0.16 + Math.random() * 0.2, life: 0.45, drag: 1 }); } // a plena carrera, el brazo deja estela
   if (sim && stage.dren && stage.dren.body.stepN !== steps) { steps = stage.dren.body.stepN; const p = game.p, k = Math.min(1, p.speed / 9); if (p.ground) { snd.play('step', 0.9 + Math.random() * 0.25); for (let i = 0; i < 2 + 5 * k * k; i++) stage.fx.p(p.x + (Math.random() - 0.5) * 0.3, p.y + 0.05, p.z + (Math.random() - 0.5) * 0.3, { vx: -p.fx * (1 + 2 * k) + Math.random() - 0.5, vy: 0.5 + Math.random() * k, vz: -p.fz * (1 + 2 * k) + Math.random() - 0.5, col: DUST, end: DUST, size: 0.35 + 0.45 * k, life: 0.45, drag: 3 }); } } // pisada
@@ -387,4 +393,4 @@ export function advance(real: number) {
 function loop(t: number) { const d = Math.min(0.05, (t - last) / 1000); last = t; if (!(window as any).__hold) advance(d); snd.music(); requestAnimationFrame(loop); }
 game.start({ cont: readSave(), master }); game.ev = []; void voz.load();
 stage.init().then(() => { title(); $('#load').style.opacity = '0'; setTimeout(() => $('#load').style.display = 'none', 800); requestAnimationFrame(t => { last = t; loop(t); }); }).catch(e => { console.error(e); $('#load p').textContent = 'No se pudo encender el horno. Recarga la página.'; });
-if (import.meta.env.DEV) Object.assign(window, { __path: path, vitral: { game, stage, input, advance, act, voz } });
+if (import.meta.env.DEV) Object.assign(window, { __path: path, vitral: { game, stage, input, advance, act, voz, intro } });
