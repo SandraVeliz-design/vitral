@@ -13,18 +13,21 @@ export class Input {
   aimId = -1;                              // enemigo bajo la mira
   dash = -9; private taps = new Map<Act, number>(); // doble toque de una dirección: correr
   sens = 0.0024;
+  /** Con la rueda de brazos abierta, el ratón elige en lugar de mover la cámara. */
+  dial: { x: number; y: number } | null = null; onWheel: (n: 1 | -1) => void = () => {}; onDigit: (n: number) => boolean = () => false; private wheelAt = 0;
   onMenu: (a: Act) => void = () => {}; onPress: (a: Act) => void = () => {};
   private pressed = new Map<Act, number>(); private dirs: { d: string; t: number }[] = [];
   constructor(el: Window) {
-    el.addEventListener('keydown', e => { const a = KEYS[e.code]; if (!a) return; if (this.enabled || a === 'pause' || a === 'moves' || a === 'map') e.preventDefault(); if (!e.repeat) this.down(a); });
+    el.addEventListener('keydown', e => { const a = KEYS[e.code]; if (!a) return; if (this.enabled || a === 'pause' || a === 'moves' || a === 'map') e.preventDefault(); if (this.dial && /^Digit[1-5]$/.test(e.code) && this.onDigit(+e.code[5] - 1)) return; if (!e.repeat) this.down(a); });
+    el.addEventListener('wheel', e => { if (!this.enabled || !e.deltaY || performance.now() - this.wheelAt < 170) return; this.wheelAt = performance.now(); this.onWheel(e.deltaY > 0 ? 1 : -1); }, { passive: true });
     el.addEventListener('keyup', e => { const a = KEYS[e.code]; if (a) this.held.delete(a); });
-    el.addEventListener('mousemove', e => { if (!this.enabled || Math.abs(e.movementX) > 400) return; this.yaw -= e.movementX * this.sens; this.pitch = Math.max(-1.15, Math.min(0.75, this.pitch - e.movementY * this.sens)); });
+    el.addEventListener('mousemove', e => { if (!this.enabled || Math.abs(e.movementX) > 400) return; if (this.dial) { const q = this.dial, x = q.x + e.movementX, y = q.y + e.movementY, l = Math.max(1, Math.hypot(x, y) / 90); q.x = x / l; q.y = y / l; return; } this.yaw -= e.movementX * this.sens; this.pitch = Math.max(-1.15, Math.min(0.75, this.pitch - e.movementY * this.sens)); });
     el.addEventListener('mousedown', e => { if (this.enabled) { if (e.button === 0) this.down('L'); if (e.button === 2) this.down('H'); if (e.button === 1) { e.preventDefault(); this.down('lock'); } } });
     el.addEventListener('mouseup', e => { if (e.button === 0) this.held.delete('L'); if (e.button === 2) this.held.delete('H'); });
     el.addEventListener('contextmenu', e => e.preventDefault());
     el.addEventListener('blur', () => this.clear());
   }
-  clear() { this.held.clear(); this.pressed.clear(); this.dirs = []; }
+  clear() { this.dial = null; this.held.clear(); this.pressed.clear(); this.dirs = []; }
   down(a: Act) {
     if (a === 'pause' || a === 'map' || a === 'moves' || a === 'mode' || a === 'skip') { this.onMenu(a); return; }
     if (!this.enabled) return;

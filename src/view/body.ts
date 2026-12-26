@@ -64,7 +64,7 @@ export class Body {
   private on = new Map<string, { a: T.AnimationAction; w: number; g: number; dur: number }>(); private bones = new Map<string, T.Object3D>(); phase = Math.random();
   constructor(public A: Anim, mats: Record<Region, T.Material>, scale = 1) {
     this.inner = clone(A.scene); this.meshes = skinned(this.inner); for (const s of this.meshes) { s.geometry = split(s); s.material = REG.map(r => mats[r]); s.castShadow = s.receiveShadow = true; s.frustumCulled = false; }
-    this.inner.traverse(o => this.bones.set(o.name, o)); this.tilt.position.y = 0.95; this.inner.position.y = -0.95; this.tilt.add(this.inner); this.root.add(this.tilt); this.root.scale.setScalar(scale); this.mixer = new T.AnimationMixer(this.inner);
+    this.inner.traverse(o => { this.bones.set(o.name, o); if ((o as T.Bone).isBone) this.rest.push([o, o.quaternion.clone()]); }); this.tilt.position.y = 0.95; this.inner.position.y = -0.95; this.tilt.add(this.inner); this.root.add(this.tilt); this.root.scale.setScalar(scale); this.mixer = new T.AnimationMixer(this.inner);
   }
   bone(n: string) { return this.bones.get(n)!; }
   /** Cuelga un objeto modelado en la pose base (de pie, mirando a +z) del hueso indicado. */
@@ -76,10 +76,14 @@ export class Body {
       if (!e) { const a = this.mixer.clipAction(c); a.play(); a.paused = true; e = { a, w: 0, g: 0, dur: c.duration }; this.on.set(m.n, e); } else if (!e.a.isRunning() && e.w < 0.001) { e.a.play(); e.a.paused = true; }
       if (e.w < 0.02 && m.from !== undefined) e.a.time = m.from; e.g += m.w ?? 1; if (m.t !== undefined) e.a.time = Math.max(0, Math.min(e.dur - 1e-3, m.t)); else e.a.time = (e.a.time + d * (m.speed ?? 1) + e.dur) % e.dur;
     }
+    // El mezclador no reescribe un hueso cuya animación no cambia: sin esto, los giros añadidos después se sumarían cuadro a cuadro.
+    for (const [b, q] of this.rest) b.quaternion.copy(q);
     const k = 1 - Math.exp(-rate * d); let sum = 0; const first = [...this.on.values()].every(e => e.w < 1e-4);
     for (const e of this.on.values()) { e.w = first ? e.g : e.w + (e.g - e.w) * k; if (e.w < 0.002 && !e.g) e.w = 0; sum += e.w; }
     for (const e of this.on.values()) { e.a.enabled = e.w > 0; e.a.setEffectiveWeight(e.w / (sum || 1)); } this.mixer.update(0);
+    for (const [b, q] of this.rest) q.copy(b.quaternion);
   }
+  private rest: [T.Object3D, T.Quaternion][] = [];
   /** Marcha: mezcla quieto, caminar, trotar y correr con los pies sincronizados a la velocidad real. */
   gait(signed: number, d: number, idle = 'Idle_Loop', walk = 'Walk_Loop', quick = false): Mix[] {
     const speed = Math.abs(signed), G = this.A.gait, D = (n: string) => this.A.clips.get(n)!.duration, vw = G.Walk_Loop, vj = G.Jog_Fwd_Loop, vs = G.Sprint_Loop, sp = speed / this.root.scale.x, r = (a: number, b: number) => Math.max(0, Math.min(1, (sp - a) / (b - a)));
@@ -132,25 +136,37 @@ export class Body {
     });
     this.point('upperarm_l', 'lowerarm_l', R.clone().multiplyScalar(0.75).addScaledVector(up, -0.45).addScaledVector(F, 0.35).normalize(), 0.7 * k); this.point('upperarm_r', 'lowerarm_r', R.clone().multiplyScalar(-0.75).addScaledVector(up, -0.4).addScaledVector(F, -0.35).normalize(), 0.7 * k);
   }
-  private pk = 0; private pv = { x: 0, z: 0, w: 0, yaw: 0 }; private ps = [false, false];
+  private pk = 0; private feet = [0, 1].map(() => ({ x: 0, z: 0, x0: 0, z0: 0, t: 1, T: 0.3, lift: 0 })); private sway = 0; private bob = 0;
   /**
-   * Pasos en guardia hacia cualquier lado sin dejar de mirar al frente. Cada pie se clava en el suelo mientras
-   * el cuerpo pasa por encima y luego se levanta hasta el siguiente apoyo; el torso conserva su pose.
+   * Pasos en guardia hacia cualquier lado sin dejar de mirar al frente. Cada pie queda plantado en un punto del
+   * suelo hasta que el cuerpo se aleja de él; entonces da un paso, y nunca se levantan los dos a la vez.
    */
   pace(active: boolean, vx: number, vz: number, yaw: number, d: number, floor: (x: number, z: number) => number) {
-    if (d <= 0) return; const V = this.pv, tw = Math.atan2(Math.sin(yaw - V.yaw), Math.cos(yaw - V.yaw)) / d; V.yaw = yaw; const e = 1 - Math.exp(-14 * d), lim = Math.min(1, 2.6 / (Math.hypot(vx, vz) || 1)); V.x = vx * lim; V.z = vz * lim; V.w += (Math.max(-4, Math.min(4, tw)) - V.w) * e;
-    const v = Math.hypot(V.x, V.z), go = active ? Math.min(1, Math.max(v, Math.abs(V.w) * 0.22) / 0.55) : 0; this.pk += (go - this.pk) * (1 - Math.exp(-(active ? 13 : 20) * d)); const k = this.pk; if (k < 0.02) return;
-    const F = new T.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), up = new T.Vector3(0, 1, 0), R = new T.Vector3().crossVectors(up, F), W = (n: string) => this.bone(n).getWorldPosition(new T.Vector3()), o = this.root.position, C = 1.55 + Math.min(1, v / 2.3) * 0.5, ST = 0.6, g0 = floor(o.x, o.z), bx = o.x, by = o.y, bz = o.z;
-    this.phase = (this.phase + d * C) % 1; const side = (V.x * R.x + V.z * R.z) / 2.3; this.root.updateMatrixWorld(true); o.y += (0.83 - 0.02 * Math.cos(this.phase * Math.PI * 4) - ((W('thigh_l').y + W('thigh_r').y) / 2 - by)) * k; this.root.updateMatrixWorld(true);
-    (['l', 'r'] as const).forEach((s, i) => {
-      const q = i ? -1 : 1, base = R.clone().multiplyScalar(q * 0.17).addScaledVector(F, q * (0.07 + 0.07 * Math.abs(side))), fx = V.x + V.w * base.z, fz = V.z - V.w * base.x, f = (this.phase + i * 0.5) % 1, down = f < ST, T0 = ST / C, u = down ? 0.5 - f / ST : -0.5 + ((f - ST) / (1 - ST)) ** 2 * (3 - 2 * (f - ST) / (1 - ST)), lift = down ? 0 : Math.sin((f - ST) / (1 - ST) * Math.PI) * 0.1;
-      if (down && !this.ps[i] && k > 0.4) this.stepN++; this.ps[i] = down;
-      const H = W('thigh_' + s), K = W('calf_' + s), A = W('foot_' + s), l1 = H.distanceTo(K), l2 = K.distanceTo(A), G = new T.Vector3(bx + base.x + fx * T0 * u, 0, bz + base.z + fz * T0 * u); G.y = by + Math.max(-0.3, Math.min(0.35, floor(G.x, G.z) - g0)) + 0.1 + lift; G.lerpVectors(A, G, k);
-      const dir = G.sub(H), L = Math.min(dir.length(), (l1 + l2) * 0.998); dir.normalize(); const bend = K.sub(H).lerp(F.clone().multiplyScalar(0.4).addScaledVector(R, q * 0.1), k); bend.addScaledVector(dir, -bend.dot(dir)); if (bend.lengthSq() < 1e-6) bend.copy(F); bend.normalize();
-      const x = (l1 * l1 - l2 * l2 + L * L) / (2 * L), knee = dir.clone().multiplyScalar(x).addScaledVector(bend, Math.sqrt(Math.max(0, l1 * l1 - x * x)));
-      this.point('thigh_' + s, 'calf_' + s, knee.clone().normalize(), 1); this.point('calf_' + s, 'foot_' + s, dir.multiplyScalar(L).sub(knee).normalize(), 1); const toe = F.clone().addScaledVector(R, q * 0.22).normalize(); toe.y = -0.3 - lift * 3.5; this.point('foot_' + s, 'ball_' + s, toe.normalize(), k);
+    if (d <= 0) return; const was = this.pk; this.pk += ((active ? 1 : 0) - this.pk) * (1 - Math.exp(-(active ? 15 : 13) * d)); const k = this.pk; if (k < 0.02) { this.pk = active ? k : 0; if (!active) return; }
+    const F = new T.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), up = new T.Vector3(0, 1, 0), R = new T.Vector3().crossVectors(up, F), W = (n: string) => this.bone(n).getWorldPosition(new T.Vector3()), o = this.root.position, bx = o.x, by = o.y, bz = o.z, v = Math.hypot(vx, vz), side = v > 0.05 ? Math.abs(vx * R.x + vz * R.z) / v : 0, S = this.feet;
+    this.root.updateMatrixWorld(true); const A0 = [W('foot_l'), W('foot_r')], home = [1, -1].map(q => ({ x: bx + R.x * q * 0.17 + F.x * q * 0.1, z: bz + R.z * q * 0.17 + F.z * q * 0.1 }));
+    S.forEach((s, i) => { if (was < 0.02 || Math.hypot(s.x - bx, s.z - bz) > 1.1) { s.x = A0[i].x; s.z = A0[i].z; s.t = 1; s.lift = 0; } });
+    const far = S.map((s, i) => Math.hypot(s.x - home[i].x, s.z - home[i].z)), late = S.map((s, i) => v > 0.05 ? ((home[i].x - s.x) * vx + (home[i].z - s.z) * vz) / v : far[i]);
+    if (S[0].t >= 1 && S[1].t >= 1) { const i = late[0] >= late[1] ? 0 : 1; if (far[i] > (v > 0.25 ? 0.05 : 0.09)) { const s = S[i]; s.t = 0; s.x0 = s.x; s.z0 = s.z; s.T = v > 0.25 ? 0.33 - 0.07 * side : 0.24; } }
+    let air = 0; S.forEach((s, i) => {
+      if (s.t >= 1) { s.lift = 0; return; } s.t = Math.min(1, s.t + d / s.T); const e = s.t * s.t * (3 - 2 * s.t), lead = s.T * (1 - s.t) + s.T * 0.52, gx = home[i].x + vx * lead, gz = home[i].z + vz * lead; s.x = s.x0 + (gx - s.x0) * e; s.z = s.z0 + (gz - s.z0) * e; s.lift = Math.sin(s.t * Math.PI) * (0.055 + Math.min(1, v / 2) * 0.05); air = i ? 1 : -1; if (s.t >= 1) { this.stepN++; this.phase = (this.phase + 0.5) % 1; }
     });
-    this.twist('spine_01', F, Math.sin(this.phase * Math.PI * 2) * 0.05 * k); this.twist('spine_01', up, Math.cos(this.phase * Math.PI * 2) * 0.07 * k);
+    const q0 = 1 - Math.exp(-9 * d); this.sway += (air * Math.min(1, v) - this.sway) * q0; this.bob += ((air ? 0.018 : 0) - this.bob) * q0; // el peso pasa al pie que apoya
+    o.y += (0.845 + this.bob - ((W('thigh_l').y + W('thigh_r').y) / 2 - by)) * k; o.addScaledVector(R, -this.sway * 0.022 * k); this.root.updateMatrixWorld(true); const g0 = floor(bx, bz);
+    (['l', 'r'] as const).forEach((s, i) => {
+      const q = i ? -1 : 1, P = S[i], H = W('thigh_' + s), K = W('calf_' + s), A = W('foot_' + s), l1 = H.distanceTo(K), l2 = K.distanceTo(A), G = new T.Vector3(P.x, by + Math.max(-0.3, Math.min(0.35, floor(P.x, P.z) - g0)) + 0.1 + P.lift, P.z); G.lerpVectors(A, G, k);
+      const dir = G.sub(H), L = Math.min(dir.length(), (l1 + l2) * 0.998); dir.normalize(); const bend = K.sub(H).normalize().lerp(F.clone().addScaledVector(R, q * 0.22), k); bend.addScaledVector(dir, -bend.dot(dir)); if (bend.lengthSq() < 1e-6) bend.copy(F); bend.normalize();
+      const x = (l1 * l1 - l2 * l2 + L * L) / (2 * L), knee = dir.clone().multiplyScalar(x).addScaledVector(bend, Math.sqrt(Math.max(0, l1 * l1 - x * x)));
+      this.point('thigh_' + s, 'calf_' + s, knee.clone().normalize(), 1); this.point('calf_' + s, 'foot_' + s, dir.multiplyScalar(L).sub(knee).normalize(), 1); const toe = F.clone().addScaledVector(R, q * 0.25).normalize(); toe.y = -0.3 - P.lift * 2.2; this.point('foot_' + s, 'ball_' + s, toe.normalize(), k);
+    });
+    this.twist('spine_01', up, this.sway * 0.05 * k); this.twist('spine_01', F, -this.sway * 0.025 * k);
+  }
+  /** Guardia: brazo de vidrio adelantado sosteniendo el escudo, la otra mano cerca del pecho y la vista al frente. */
+  cover(k: number, yaw: number, hit: number) {
+    if (k < 0.01) return; const F = new T.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), up = new T.Vector3(0, 1, 0), R = new T.Vector3().crossVectors(up, F), V = (r: number, y: number, f: number) => R.clone().multiplyScalar(r).addScaledVector(up, y).addScaledVector(F, f).normalize();
+    this.twist('spine_01', up, 0.16 * k); this.twist('spine_03', R, (0.05 - hit * 0.16) * k); this.twist('Head', up, -0.12 * k);
+    this.point('upperarm_r', 'lowerarm_r', V(-0.22, -0.5 - hit * 0.25, 0.8), k); this.point('lowerarm_r', 'hand_r', V(0.28, 0.72 + hit * 0.3, 0.62), k);
+    this.point('upperarm_l', 'lowerarm_l', V(0.2, -0.86, 0.36), k); this.point('lowerarm_l', 'hand_l', V(-0.34, 0.6, 0.68), k);
   }
   /** Rota un hueso para que apunte a una dirección del mundo, después de la animación. */
   point(n: string, child: string, dir: T.Vector3, k: number) {

@@ -71,7 +71,7 @@ export function powers() {
   near(5); tap('Digit1', 0.05); run(0.9); tap('F'); run(0.6); o.muroRoto = { quedan: g.world.walls.length, helados: g.foes.filter(f => f.frozen > 0).length };
   near(3); for (let i = 0; i < 3; i++) { tap('Digit3', 0.05); run(0.25); } run(2.2); o.danza = { ev: got(), hp: g.foes.map(f => Math.round(f.hp)), estado: p.state };
   near(7); tap('Digit4', 0.05); run(1.6); o.torbellino = { alzados: g.foes.filter(f => f.y - g.world.ground(f.x, f.z) > 1).length }; run(2.5); o.torbellino.fin = !g.vortex; o.torbellino.hp = g.foes.map(f => Math.round(f.hp)); got();
-  near(8); tap('KeyT', 0.05); { const a = g.fixed; run(0.5); o.fijo = { si: !!a, mismo: g.lock === a, error: +Math.abs(Math.atan2(a.x - p.x, a.z - p.z) - inp.yaw).toFixed(2) }; a.hp = 0; a.set('dead'); run(0.1); o.fijo.siguiente = !!g.fixed && g.fixed !== a; tap('KeyT', 0.05); o.fijo.suelta = !g.fixed; }
+  near(8); tap('KeyX', 0.05); { const a = g.fixed; run(0.5); o.fijo = { si: !!a, mismo: g.lock === a, error: +Math.abs(Math.atan2(a.x - p.x, a.z - p.z) - inp.yaw).toFixed(2) }; a.hp = 0; a.set('dead'); run(0.1); o.fijo.siguiente = !!g.fixed && g.fixed !== a; tap('KeyX', 0.05); o.fijo.suelta = !g.fixed; }
   near(20); g.foes.length = 0; key('KeyW', 1); run(0.06); key('KeyW', 0); run(0.06); key('KeyW', 1); run(1.5); o.dobleToque = +p.speed.toFixed(1); key('KeyW', 0); run(1); key('KeyW', 1); run(1.5); o.unToque = +p.speed.toFixed(1); key('KeyW', 0); g.emit = e0; return o;
 }
 

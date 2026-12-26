@@ -1,5 +1,6 @@
 import { Actor, wrap, type Kind } from './actor';
-import { armMove, armTree, art, loot, nextArm, train, type ArmId, type MatId } from './arms';
+import { armMove, armTree, art, loot, swapStep, train, type ArmId, type MatId } from './arms';
+import { tech } from './techs';
 import { Boss } from './boss';
 import { doFinish, finishStart } from './finish';
 import { goLow, isLow, knock, lowStep, trip } from './ground';
@@ -46,6 +47,8 @@ export class Game {
   /** Presentación del espadachín en curso. */
   show: { f: Actor; t: number } | null = null; moon: Moon | null = null; met = false; heard = false; rifts: Rift[] = []; private crushed: Actor[] = [];
   combo = { n: 0, dmg: 0, t: 0, hooks: 0, used: new Map<string, number>(), best: 0 };
+  /** Cambio de brazo pendiente y espera del golpe de relevo. */
+  swap: { id: ArmId | 'next' | 'prev'; t: number } | null = null; swapCd = 0; private multiT = 0;
   constructor(public input: Input) {}
   get master() { return this.save.master; }
   emit(t: string, x = 0, y = 0, z = 0, o: Record<string, any> = {}) {
@@ -61,7 +64,7 @@ export class Game {
     this.world.glass = []; this.time = 0; this.input.yaw = Math.PI; this.input.pitch = -0.12; this.respawn();
   }
   respawn() {
-    const p = this.p, l = LANTERNS[this.save.cp]; Object.assign(p, new Player(), { id: p.id });
+    const p = this.p, l = LANTERNS[this.save.cp]; Object.assign(p, new Player(), { id: p.id }); this.swap = null; this.swapCd = 0;
     p.x = l ? l[0] - 1.5 : START.x; p.z = l ? l[1] : START.z; p.y = this.world.ground(p.x, p.z); p.ground = true; p.yaw = Math.PI; p.inv = 1; if (this.training) p.energy = 100;
     this.show = null; this.later = []; this.timers = []; this.rifts = []; this.moon = null; this.crushed = []; this.shots = []; this.mines = []; this.flames = []; this.vein = null; this.vortex = null; this.fixed = null; this.world.walls = []; this.world.craters = []; this.rose = null; this.held = []; this.world.seal = false; this.boss.reset(); if (this.save.won) this.boss.set('dead');
     this.combo = { n: 0, dmg: 0, t: 0, hooks: 0, used: new Map(), best: this.combo.best }; this.stop = this.slowT = 0; this.p.fury = 0; this.p.raging = this.p.raged = false; this.spawn(); this.emit('respawn');
@@ -123,7 +126,7 @@ export class Game {
     if (p.state !== 'guard') { p.gs = Math.min(100, p.gs + mend(this) * d); if (p.gs > 45) p.tired = false; }
     if (!this.flames.length && !this.vein && !p.heatWait) { p.heat = Math.min(100, p.heat + 26 * d); if (p.heat > 25) p.heatLock = false; }
     if (this.training) p.energy = Math.min(100, p.energy + 12 * d);
-    this.lock = this.pick(wish); p.h = isLow(p.state) ? 0.85 : 1.83; if (i.has('arm')) { i.drop('arm'); if (['idle', 'land', 'guard', 'move'].includes(p.state)) nextArm(this); }
+    this.lock = this.pick(wish); p.h = isLow(p.state) ? 0.85 : 1.83; swapStep(this, d);
 
     if (i.has('lock')) { i.drop('lock'); this.toggleLock(); }
     if (i.has('heal') && p.ground && ['idle', 'land', 'guard'].includes(p.state)) {
@@ -211,7 +214,9 @@ export class Game {
     if (p.state === 'move') {
       const m = p.mv!;
       if (p.moveId === 'anvil' && p.t >= m.on[0] && p.t - d < m.on[0]) this.emit('quake', p.x + p.fx * 1.4, p.y, p.z + p.fz * 1.4, { k: 1 });
-      if (p.t >= m.on[0] && p.t <= m.on[1]) this.strike(m, p.moveId); if (!p.arted && p.connected && p.ground && p.seq.length === 3 && !p.seq.includes('D')) { p.arted = true; art(this); }
+      if (p.t >= m.on[0] && p.t - d < m.on[0]) { this.multiT = 0; tech(this, p.moveId as MoveId); if (p.state !== 'move') return; }
+      if (m.multi && p.t > m.on[0] && (this.multiT += d) >= m.multi) { this.multiT = 0; p.hitIds.clear(); } // golpes de varias dentelladas
+      if (m.reach && p.t >= m.on[0] && p.t <= m.on[1]) this.strike(m, p.moveId); if (!p.arted && p.connected && p.ground && p.seq === 'LLL') { p.arted = true; art(this); }
       if (p.holdL) { if (!i.held.has('L')) p.holdL = false; else if (p.t > 0.25) { p.holdL = false; p.set('moon'); p.superN = 0; p.seq = ''; this.moon = { x: p.x, y: p.y, z: p.z, th: p.yaw - 2, r: 0.6, k: 1, a: 0, t: 0, phase: 0 }; this.emit('moon', p.x, p.y + 1.1, p.z); return; } } // mantener el clic izquierdo carga la espada
       if (p.charge) { if (!i.held.has('H')) { p.charge = false; if (p.diveQ) { this.diveStart(p.seq); return; } } else if (p.t > 0.19) { p.charge = false; p.set('charge'); p.superN = 0; this.emit('charge', p.x, p.y + 1.4, p.z); return; } }
       if (p.ground) { const k = p.t < m.on[1] ? 1 : Math.max(0, 1 - (p.t - m.on[1]) * 7); p.vx = p.fx * p.stepV * k; p.vz = p.fz * p.stepV * k; } else if (!m.lift) { p.vx *= 1 - 2.5 * d; p.vz *= 1 - 2.5 * d; }
@@ -221,7 +226,7 @@ export class Game {
       { const R = p.fight ? 20 : 15; p.fight = this.world.seal || this.foes.some(f => !f.dead && f.dist(p) < R); } // con enemigos cerca trota; si no, camina
       p.runT = p.sprint && p.speed > 7.5 ? p.runT + d : 0; const still = p.state === 'guard' || landLock, top = still || !wish ? 0 : (p.sprint ? SPRINT + clamp(p.runT - 0.8, 0, 1) * 1.7 : p.fight ? RUN : WALK) * (soft ? 0.55 : 1), sp = p.speed;
       if (p.ground && p.state === 'guard') { // cubierto: se desplaza despacio sin dejar de mirar al rival
-        const k = 1 - Math.exp(-10 * d), v = wish ? 2.3 : 0; p.vx += ((wish?.x ?? 0) * v - p.vx) * k; p.vz += ((wish?.z ?? 0) * v - p.vz) * k; p.turn(this.lock ? Math.atan2(this.lock.x - p.x, this.lock.z - p.z) : i.yaw, 12 * d); p.lean *= 1 - 6 * d;
+        const k = 1 - Math.exp(-8 * d), v = wish ? 2 : 0; p.vx += ((wish?.x ?? 0) * v - p.vx) * k; p.vz += ((wish?.z ?? 0) * v - p.vz) * k; p.turn(this.lock ? Math.atan2(this.lock.x - p.x, this.lock.z - p.z) : i.yaw, 12 * d); p.lean *= 1 - 6 * d;
       } else if (p.ground) {
         const a = wish ? Math.atan2(wish.x, wish.z) : p.yaw, off = wrap(a - p.yaw), fs = p.vx * p.fx + p.vz * p.fz, skid = !!wish && Math.abs(off) > 2 && fs > 2.2, y0 = p.yaw;
         // Frenar en seco o invertir la marcha: clava los pies y se desliza con el impulso que traía
@@ -264,7 +269,7 @@ export class Game {
     p.vy = JUMP * 0.92; p.jumps = 0; p.set('idle'); this.emit('jump2', p.x, p.y, p.z); this.lesson('jump2');
   }
   begin(id: MoveId, seq: string) {
-    const p = this.p, m: Move = armMove(this, id), f = this.lock; p.set('move'); p.moveN++; p.mv = m; p.moveId = id; p.seq = seq; p.seqT = 0.55; p.hitIds.clear(); p.connected = false; p.diveQ = false; p.charge = id === 'h1' || id === 'ah'; p.holdL = seq.endsWith('L') && this.input.held.has('L'); p.again = p.sprint || (p.again && !!seq); p.arted = false; p.sprint = false;
+    const p = this.p, m: Move = armMove(this, id), f = this.lock; p.set('move'); p.moveN++; p.mv = m; p.moveId = id; p.seq = seq; p.seqT = 0.55; p.hitIds.clear(); p.connected = false; p.diveQ = false; p.charge = seq === 'F' || id === 'ah'; p.holdL = seq.endsWith('L') && this.input.held.has('L'); p.again = p.sprint || (p.again && !!seq); p.arted = false; p.sprint = false;
     if (!m.lift) this.slowT = Math.min(this.slowT, 0.04); // al atacar, el tiempo vuelve a su ritmo
     let go = m.step * 0.5;
     if (f) { p.yaw = Math.atan2(f.x - p.x, f.z - p.z); const gap = p.dist(f) - f.w / 2 - 1.15; go = clamp(gap, 0, Math.max(m.step, this.master ? 3 : 4.4)); }
@@ -476,7 +481,7 @@ export class Game {
     const ice = f.frozen > 0 && !o.light && o.id !== 'frost', crack = ice && !!o.heavy; if (ice) dmg *= crack ? 2.2 : 1.5; if (crack) { f.frozen = 0; this.emit('shatter', f.x, f.cy, f.z, { n: 34 }); }
     if (f.state === 'dazed') dmg = f.kind === 'polilla' ? 2 : 0; // la polilla aturdida cae con cualquier golpe
     if (boss && this.boss.phase < 3) { const lim = f.max * (this.boss.phase === 1 ? 0.66 : 0.33) - 1; if (f.hp - dmg < lim) { dmg = Math.max(0, f.hp - lim); if (f.state === 'stagger') { f.guard = f.guardMax; f.set('idle'); } } }
-    if (!o.light && o.id !== 'superStorm') train(this, 1); f.hp -= dmg; f.flash = 0.1; f.active = true; f.hitN++; c.n++; c.dmg += dmg; c.t = 2.3; p.energy = Math.min(100, p.energy + (o.light || o.id === 'superStorm' ? 0.8 : 2.8) * (this.master ? 1.3 : 1));
+    if (p.state === 'move' && !o.light) p.connected = true; if (!o.light && o.id !== 'superStorm') train(this, 1); f.hp -= dmg; f.flash = 0.1; f.active = true; f.hitN++; c.n++; c.dmg += dmg; c.t = 2.3; p.energy = Math.min(100, p.energy + (o.light || o.id === 'superStorm' ? 0.8 : 2.8) * (this.master ? 1.3 : 1));
     if (!boss && !guarded && o.heavy && !o.light && (crack || f.state === 'dazed' || f.hp < f.max * 0.65)) { this.sever(f, o.id); if (crack) this.sever(f, o.id); }
     const armor = f.frozen > 0 || !f.dummy && f.state === 'wind' && !o.heavy && !o.light && f.t > f.windT * (this.master ? 0.2 : 0.5); // un golpe ligero ya no corta un ataque lanzado
     if (!boss && !o.light) f.streak++;
